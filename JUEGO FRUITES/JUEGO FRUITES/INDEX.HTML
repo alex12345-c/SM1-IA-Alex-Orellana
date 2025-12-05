@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <title>Frutas-copitos — Atrapa las frutas</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    html,body { height:100%; margin:0; background: linear-gradient(#0b2b5a, #6fb3ff); font-family: sans-serif; }
+    canvas { display:block; margin:0 auto; background: transparent; }
+    #ui {
+      position:fixed; left:10px; top:10px; color:#fff; text-shadow:0 1px 2px rgba(0,0,0,.6);
+      font-weight:600;
+    }
+    #msg {
+      position:fixed; right:10px; top:10px; color:#fff; text-shadow:0 1px 2px rgba(0,0,0,.6);
+    }
+    .hint { font-size:13px; opacity:.9; }
+  </style>
+</head>
+<body>
+  <div id="ui">
+    Puntos: <span id="score">0</span> &nbsp;|&nbsp; Perdidas: <span id="miss">0</span>/10
+    <div class="hint">Mueve la cistella con ← →</div>
+  </div>
+  <div id="msg"></div>
+  <canvas id="game" width="800" height="600"></canvas>
+
+  <script>
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+    const W = canvas.width, H = canvas.height;
+
+    // Juego
+    let score = 0;
+    let miss = 0;
+    const maxMiss = 10;
+    const fruits = [];
+    let lastSpawn = 0;
+    let spawnInterval = 700; // ms
+    let keys = {};
+    const basket = {
+      w: 120, h: 40, x: W/2 - 60, y: H - 110, speed: 7
+    };
+
+    // Snow / ground
+    const groundY = H - 60;
+
+    // Control teclado
+    window.addEventListener('keydown', e => keys[e.key] = true );
+    window.addEventListener('keyup', e => keys[e.key] = false );
+
+    function rand(a,b){ return Math.random()*(b-a)+a; }
+
+    // Crea "fruta" que caiga como copito (sway + rotate)
+    function spawnFruit(){
+      const size = rand(14,28);
+      fruits.push({
+        x: rand(size, W-size),
+        y: -size,
+        r: size,
+        speed: rand(0.7, 2.2),
+        sway: rand(0.5, 1.6),
+        swayAmp: rand(10,50),
+        rot: rand(0, Math.PI*2),
+        rotSpeed: rand(-0.03, 0.03),
+        color: randomFruitColor()
+      });
+    }
+
+    function randomFruitColor(){
+      const cols = ['#ff6b6b','#ffd93d','#6bff8a','#ff8c6b','#8ad1ff','#c68aff'];
+      return cols[Math.floor(Math.random()*cols.length)];
+    }
+
+    function update(dt){
+      // Spawn
+      lastSpawn += dt;
+      if(lastSpawn > spawnInterval){
+        lastSpawn = 0;
+        spawnInterval = rand(400,1000);
+        spawnFruit();
+      }
+
+      // Basket movement
+      if(keys['ArrowLeft'] || keys['a']) basket.x -= basket.speed;
+      if(keys['ArrowRight'] || keys['d']) basket.x += basket.speed;
+      basket.x = Math.max(0, Math.min(W - basket.w, basket.x));
+
+      // Update fruits
+      for(let i = fruits.length-1; i >= 0; i--){
+        const f = fruits[i];
+        f.y += f.speed * (30/16); // calibrado por frame
+        f.x += Math.sin((f.y/50) * f.sway) * (f.swayAmp/20);
+        f.rot += f.rotSpeed;
+
+        // Colisión con cistella
+        if (f.y + f.r > basket.y && f.y < basket.y + basket.h) {
+          if (f.x > basket.x - f.r && f.x < basket.x + basket.w + f.r) {
+            // atrapada
+            score++;
+            fruits.splice(i,1);
+            updateUI();
+            continue;
+          }
+        }
+
+        // Caída al suelo (no atrapada)
+        if (f.y - f.r > groundY + 6) {
+          miss++;
+          fruits.splice(i,1);
+          updateUI();
+          if(miss >= maxMiss) {
+            gameOver();
+            return;
+          }
+        }
+      }
+    }
+
+    function updateUI(){
+      document.getElementById('score').textContent = score;
+      document.getElementById('miss').textContent = miss;
+    }
+
+    function drawSnowGround(){
+      // fondo nieve
+      ctx.fillStyle = '#f7fbff';
+      roundRect(ctx, 0, groundY, W, H-groundY, 0);
+      // montículos
+      const hills = 6;
+      for(let i=0;i<hills;i++){
+        const cx = (i+0.5)*(W/hills) + Math.sin(Date.now()/1000 + i)*10;
+        const r = 60 + (i%2)*20;
+        ctx.beginPath();
+        ctx.fillStyle = '#ffffff';
+        ctx.ellipse(cx, groundY+10, r, 30, 0, 0, Math.PI*2);
+        ctx.fill();
+      }
+      // ligera textura
+      ctx.fillStyle = 'rgba(220,240,255,0.4)';
+      for(let i=0;i<30;i++){
+        ctx.beginPath();
+        ctx.arc(rand(0,W), groundY + rand(0,40), rand(1,3), 0, Math.PI*2);
+        ctx.fill();
+      }
+    }
+
+    function roundRect(ctx,x,y,w,h,r){
+      ctx.beginPath();
+      ctx.moveTo(x+r,y);
+      ctx.arcTo(x+w,y,x+w,y+h,r);
+      ctx.arcTo(x+w,y+h,x,y+h,r);
+      ctx.arcTo(x,y+h,x,y,r);
+      ctx.arcTo(x,y,x+w,y,r);
+      ctx.fill();
+    }
+
+    function draw(){
+      // fondo semitransparente (gradiente ya en body)
+      ctx.clearRect(0,0,W,H);
+
+      // nieve cayendo como puntos de fondo
+      drawBackgroundSnow();
+
+      // frutas
+      for(const f of fruits){
+        ctx.save();
+        ctx.translate(f.x, f.y);
+        ctx.rotate(f.rot);
+        // dibujo tipo copito con color de fruta
+        drawSnowfruit(ctx, f.r, f.color);
+        ctx.restore();
+      }
+
+      // cistella
+      drawBasket();
+
+      // suelo
+      drawSnowGround();
+    }
+
+    function drawSnowfruit(ctx, r, color){
+      // base circular (fruta)
+      ctx.beginPath();
+      ctx.fillStyle = color;
+      ctx.shadowColor = 'rgba(0,0,0,0.15)';
+      ctx.shadowBlur = 6;
+      ctx.arc(0,0,r/2,0,Math.PI*2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+
+      // sobre eso, dibujar copito blanco semitransparente para efecto "cae como copito"
+      ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+      ctx.lineWidth = Math.max(1, r/8);
+      for(let i=0;i<6;i++){
+        ctx.beginPath();
+        ctx.moveTo(0,0);
+        ctx.lineTo(0, -r);
+        ctx.stroke();
+        ctx.rotate(Math.PI/3);
+      }
+      // brillo
+      ctx.beginPath();
+      ctx.fillStyle = 'rgba(255,255,255,0.6)';
+      ctx.arc(-r/6, -r/6, Math.max(1,r/12), 0, Math.PI*2);
+      ctx.fill();
+    }
+
+    function drawBasket(){
+      // sombra
+      ctx.fillStyle = 'rgba(0,0,0,0.18)';
+      ctx.fillRect(basket.x+6, basket.y + basket.h - 8, basket.w-12, 8);
+      // cesta
+      ctx.fillStyle = '#8b4b2d';
+      ctx.fillRect(basket.x, basket.y, basket.w, basket.h);
+      // borde
+      ctx.strokeStyle = '#6b3318';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(basket.x, basket.y, basket.w, basket.h);
+      // textura
+      ctx.fillStyle = 'rgba(255,255,255,0.06)';
+      for(let i=0;i<6;i++){
+        ctx.fillRect(basket.x + 10 + i*18, basket.y + 8, 10, 4);
+      }
+    }
+
+    // pequeñas partículas de nieve de fondo
+    const bgSnow = [];
+    for(let i=0;i<80;i++){
+      bgSnow.push({x: rand(0,W), y: rand(0,H), r: rand(1,3), s: rand(0.2,1.2)});
+    }
+    function drawBackgroundSnow(){
+      for(const p of bgSnow){
+        p.y += p.s;
+        p.x += Math.sin((p.y/50)+(p.r)) * 0.3;
+        if(p.y > H) { p.y = -10; p.x = rand(0,W); }
+        ctx.beginPath();
+        ctx.fillStyle = 'rgba(255,255,255,0.9)';
+        ctx.arc(p.x, p.y, p.r, 0, Math.PI*2);
+        ctx.fill();
+      }
+    }
+
+    // Game loop
+    let last = performance.now();
+    let running = true;
+    function loop(t){
+      const dt = t - last;
+      last = t;
+      if(!running) return;
+      update(dt);
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    function gameOver(){
+      running = false;
+      const msg = document.getElementById('msg');
+      msg.innerHTML = '<div style="font-size:22px;font-weight:700">Juego terminado</div>' +
+                      '<div style="opacity:.95">Puntos: '+score+' — Presiona R para reiniciar</div>';
+      // escucha reinicio
+      window.addEventListener('keydown', restartHandler);
+    }
+
+    function restartHandler(e){
+      if(e.key.toLowerCase() === 'r'){
+        window.removeEventListener('keydown', restartHandler);
+        resetGame();
+      }
+    }
+
+    function resetGame(){
+      score = 0; miss = 0; fruits.length = 0; lastSpawn = 0; running = true;
+      document.getElementById('msg').innerHTML = '';
+      updateUI();
+      last = performance.now();
+      requestAnimationFrame(loop);
+    }
+
+    // iniciar
+    updateUI();
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>

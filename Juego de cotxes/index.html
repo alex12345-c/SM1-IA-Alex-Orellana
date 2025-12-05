@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Juego de cotxes</title>
+  <style>
+    :root { --bg:#111; --road:#444; --line:#ddd; --ui:#fff; --danger:#e33; }
+    html,body{height:100%;margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,"Helvetica Neue",Arial}
+    body{display:flex;align-items:center;justify-content:center;background:linear-gradient(180deg,#0b1220,#07101a);color:var(--ui)}
+    .container{width:420px;padding:12px;box-sizing:border-box;text-align:center}
+    canvas{display:block;margin:8px auto;border-radius:8px;background:var(--road);box-shadow:0 8px 30px rgba(0,0,0,.6)}
+    .hud{display:flex;justify-content:space-between;align-items:center;color:var(--ui);margin:6px 0;font-weight:600}
+    .overlay{position:absolute;left:0;right:0;top:0;bottom:0;display:flex;align-items:center;justify-content:center}
+    .panel{background:rgba(0,0,0,.6);padding:18px;border-radius:10px;backdrop-filter:blur(4px);min-width:260px}
+    button{background:var(--ui);border:none;color:#000;padding:8px 12px;border-radius:6px;cursor:pointer;font-weight:700}
+    .small{font-size:13px;color:#ccc}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h2>Juego de cotxes</h2>
+    <div class="hud">
+      <div>Score: <span id="score">0</span></div>
+      <div class="small">Flechas ← → para mover</div>
+    </div>
+    <div style="position:relative">
+      <canvas id="game" width="360" height="640"></canvas>
+      <div id="overlay" class="overlay" style="pointer-events:none;display:none">
+        <div class="panel" id="panel" style="pointer-events:auto">
+          <div id="panelText">...</div>
+          <div style="margin-top:10px"><button id="btnRestart">Reiniciar</button></div>
+        </div>
+      </div>
+    </div>
+    <p class="small">Evita los obstáculos. La velocidad aumenta con el tiempo.</p>
+  </div>
+
+  <script>
+  // Game core
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+  const scoreEl = document.getElementById('score');
+  const overlay = document.getElementById('overlay');
+  const panelText = document.getElementById('panelText');
+  const btnRestart = document.getElementById('btnRestart');
+
+  // Player
+  const player = {
+    w: 48, h: 80,
+    x: (W/2)-24,
+    y: H - 110,
+    speed: 7,
+    color: '#37c',
+  };
+
+  // Marcas estilizadas per als obstacles (nom i color)
+  const brands = [
+    {name: 'Audi', color:'#c0392b'},
+    {name: 'BMW', color:'#34495e'},
+    {name: 'Mercedes', color:'#16a085'},
+    {name: 'Toyota', color:'#e67e22'},
+    {name: 'Tesla', color:'#e74c3c'},
+    {name: 'Kia', color:'#8e44ad'},
+    {name: 'Ford', color:'#2980b9'},
+    {name: 'Honda', color:'#27ae60'}
+  ];
+
+  let obstacles = [];
+  let lastSpawn = 0;
+  let spawnInterval = 1200; // ms
+  let obstacleBaseSpeed = 2.2;
+  let gameStart = 0;
+  let running = false;
+  let score = 0;
+  let keys = {left:false,right:false};
+
+  function resetGame() {
+    obstacles = [];
+    lastSpawn = 0;
+    spawnInterval = 1200;
+    obstacleBaseSpeed = 2.2;
+    score = 0;
+    scoreEl.textContent = '0';
+    player.x = (W/2) - player.w/2;
+    gameStart = performance.now();
+    running = true;
+    overlay.style.display = 'none';
+    loop(performance.now());
+  }
+
+  function spawnObstacle(now) {
+    const minW = 56, maxW = 120;
+    const ow = Math.floor(Math.random()*(maxW-minW))+minW;
+    const ox = Math.floor(Math.random()*(W-ow-20))+10;
+    const oh = Math.floor(30 + Math.random()*40);
+    const brand = brands[Math.floor(Math.random()*brands.length)];
+    obstacles.push({
+      x: ox,
+      y: -oh - 10,
+      w: ow,
+      h: oh,
+      passed: false,
+      brand: brand.name,
+      color: brand.color
+    });
+    lastSpawn = now;
+  }
+
+  function rectsOverlap(a,b){
+    return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+  }
+
+  function update(dt, now) {
+    // player movement
+    if (keys.left) player.x -= player.speed;
+    if (keys.right) player.x += player.speed;
+    // clamp
+    if (player.x < 10) player.x = 10;
+    if (player.x + player.w > W-10) player.x = W - 10 - player.w;
+
+    // increase difficulty over time
+    const elapsed = (now - gameStart) / 1000; // seconds
+    const speedMultiplier = 1 + Math.min(elapsed / 20, 3); // grows up to 4x over time
+    obstacleBaseSpeed = 2.2 * speedMultiplier;
+    spawnInterval = Math.max(380, 1200 - elapsed*40); // reduce spawn interval
+
+    // spawn
+    if (now - lastSpawn > spawnInterval) spawnObstacle(now);
+
+    // update obstacles
+    for (let ob of obstacles) {
+      ob.y += obstacleBaseSpeed + (ob.w/120); // bigger obstacles slightly faster
+      // score when passed
+      if (!ob.passed && ob.y > player.y + player.h) {
+        ob.passed = true;
+        score += 1;
+        scoreEl.textContent = score;
+      }
+      // collision?
+      if (rectsOverlap({x:player.x,y:player.y,w:player.w,h:player.h}, ob)) {
+        running = false;
+        showGameOver();
+      }
+    }
+
+    // remove offscreen
+    obstacles = obstacles.filter(ob => ob.y < H + 100);
+  }
+
+  function drawRoad() {
+    ctx.fillStyle = '#2b2b2b';
+    ctx.fillRect(0,0,W,H);
+    // road edges
+    ctx.fillStyle = '#111';
+    ctx.fillRect(0,0,10,H);
+    ctx.fillRect(W-10,0,10,H);
+    // center dashed lines
+    ctx.strokeStyle = '#ddd';
+    ctx.lineWidth = 4;
+    ctx.setLineDash([24,18]);
+    ctx.beginPath();
+    ctx.moveTo(W/2, -20);
+    ctx.lineTo(W/2, H+20);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  function draw() {
+    drawRoad();
+
+    // draw player (car)
+    ctx.save();
+    ctx.fillStyle = player.color;
+    roundRect(ctx, player.x, player.y, player.w, player.h, 8, true, false);
+    // windows
+    ctx.fillStyle = 'rgba(255,255,255,0.15)';
+    roundRect(ctx, player.x+8, player.y+12, player.w-16, 28, 4, true, false);
+    // wheels
+    ctx.fillStyle = '#000';
+    const wheelH = 10;
+    ctx.fillRect(player.x+6, player.y+player.h-wheelH+2, 10, wheelH);
+    ctx.fillRect(player.x+player.w-16, player.y+player.h-wheelH+2, 10, wheelH);
+    ctx.restore();
+
+    // draw obstacles as "emblems" with brand name
+    for (let ob of obstacles) {
+      // badge background
+      ctx.save();
+      roundRect(ctx, ob.x, ob.y, ob.w, ob.h, 8, true, false);
+      // subtle top highlight
+      ctx.fillStyle = 'rgba(255,255,255,0.06)';
+      ctx.fillRect(ob.x+4, ob.y+4, ob.w-8, Math.max(6, ob.h/4));
+      // brand text centered
+      ctx.fillStyle = '#ffffff';
+      const fontSize = Math.min(20, Math.max(12, Math.floor(ob.w/6)));
+      ctx.font = `bold ${fontSize}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(ob.brand, ob.x + ob.w/2, ob.y + ob.h/2);
+      // small border
+      ctx.strokeStyle = 'rgba(0,0,0,0.25)';
+      ctx.lineWidth = 2;
+      roundRect(ctx, ob.x+1, ob.y+1, ob.w-2, ob.h-2, 8, false, true);
+      ctx.restore();
+    }
+  }
+
+  function roundRect(ctx,x,y,w,h,r,fill,stroke){
+    if (typeof r === 'undefined') r=5;
+    ctx.beginPath();
+    ctx.moveTo(x+r,y);
+    ctx.arcTo(x+w,y,x+w,y+h,r);
+    ctx.arcTo(x+w,y+h,x,y+h,r);
+    ctx.arcTo(x,y+h,x,y,r);
+    ctx.arcTo(x,y,x+w,y,r);
+    ctx.closePath();
+    if (fill) {
+      ctx.fillStyle = ctx.fillStyle || '#b33';
+      ctx.fill();
+    }
+    if (stroke) ctx.stroke();
+  }
+
+  let lastTime = 0;
+  function loop(now) {
+    if (!lastTime) lastTime = now;
+    const dt = now - lastTime;
+    lastTime = now;
+    if (!running) return;
+    update(dt, now);
+    ctx.clearRect(0,0,W,H);
+    draw();
+    requestAnimationFrame(loop);
+  }
+
+  function showGameOver() {
+    panelText.innerHTML = `<h3 style="margin:0;color:var(--danger)">¡Game Over!</h3><p style="margin:6px 0 0">Puntos: <strong>${score}</strong></p>`;
+    overlay.style.display = 'flex';
+  }
+
+  // Input
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowLeft' || e.key === 'Left') { keys.left = true; e.preventDefault(); }
+    if (e.key === 'ArrowRight' || e.key === 'Right') { keys.right = true; e.preventDefault(); }
+    if (!running && (e.key === ' ' || e.key === 'Enter')) resetGame();
+  });
+  window.addEventListener('keyup', (e) => {
+    if (e.key === 'ArrowLeft' || e.key === 'Left') keys.left = false;
+    if (e.key === 'ArrowRight' || e.key === 'Right') keys.right = false;
+  });
+
+  // Touch controls (simple left/right halves)
+  canvas.addEventListener('touchstart', (ev) => {
+    ev.preventDefault();
+    const t = ev.touches[0];
+    const rect = canvas.getBoundingClientRect();
+    const x = t.clientX - rect.left;
+    if (x < W/2) { keys.left = true; keys.right = false; } else { keys.right = true; keys.left = false; }
+  }, {passive:false});
+  canvas.addEventListener('touchend', (ev) => {
+    keys.left = keys.right = false;
+  });
+
+  btnRestart.addEventListener('click', () => resetGame());
+
+  // Start paused with overlay
+  (function init() {
+    panelText.innerHTML = `<h3 style="margin:0">Listo para jugar</h3><p style="margin:6px 0 0">Usa ← y → para mover. Pulsa Reiniciar para empezar.</p>`;
+    overlay.style.display = 'flex';
+    // draw initial frame
+    drawRoad();
+    draw();
+  })();
+  </script>
+</body>
+</html>

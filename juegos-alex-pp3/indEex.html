@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pong - Juego</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            background-color: #1a1a1a;
+            font-family: Arial, sans-serif;
+        }
+        h1 {
+            color: white;
+            margin-bottom: 20px;
+        }
+        canvas {
+            border: 4px solid white;
+            background-color: #0a0a0a;
+            display: block;
+        }
+        #score {
+            color: white;
+            font-size: 24px;
+            margin-top: 20px;
+            font-weight: bold;
+        }
+        #gameOver {
+            color: #FFD700;
+            font-size: 32px;
+            margin-top: 20px;
+            display: none;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+    <h1>⚽ Barça vs Real Madrid PONG ⚽</h1>
+    <canvas id="pong" width="800" height="400"></canvas>
+    <div id="score">BARÇA 0 | REAL MADRID: 0</div>
+    <div id="gameOver"></div>
+
+    <script>
+        const canvas = document.getElementById('pong');
+        const ctx = canvas.getContext('2d');
+
+        const paddleWidth = 15;
+        const paddleHeight = 100;
+        const paddleSpeed = 6;
+
+        // Jugador
+        const player = {
+            x: 10,
+            y: canvas.height / 2 - paddleHeight / 2,
+            width: paddleWidth,
+            height: paddleHeight,
+            score: 0,
+            dy: 0
+        };
+
+        // Oponente (IA)
+        const opponent = {
+            x: canvas.width - paddleWidth - 10,
+            y: canvas.height / 2 - paddleHeight / 2,
+            width: paddleWidth,
+            height: paddleHeight,
+            score: 0
+        };
+
+        // Pelota
+        const ball = {
+            x: canvas.width / 2,
+            y: canvas.height / 2,
+            radius: 8,
+            dx: 5,
+            dy: 5
+        };
+
+        let gameOver = false;
+        const keys = {};
+
+        // Controles
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'ArrowUp') {
+                player.dy = -paddleSpeed;
+            }
+            if (e.key === 'ArrowDown') {
+                player.dy = paddleSpeed;
+            }
+        });
+
+        document.addEventListener('keyup', (e) => {
+            if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+                player.dy = 0;
+            }
+        });
+
+        function update() {
+            if (gameOver) return;
+
+            // Mover jugador
+            player.y += player.dy;
+            if (player.y < 0) player.y = 0;
+            if (player.y + player.height > canvas.height) {
+                player.y = canvas.height - player.height;
+            }
+
+            // IA del oponente
+            const opponentCenter = opponent.y + opponent.height / 2;
+            if (opponentCenter < ball.y - 35) {
+                opponent.y += paddleSpeed * 0.75;
+            } else if (opponentCenter > ball.y + 35) {
+                opponent.y -= paddleSpeed * 0.75;
+            }
+
+            if (opponent.y < 0) opponent.y = 0;
+            if (opponent.y + opponent.height > canvas.height) {
+                opponent.y = canvas.height - opponent.height;
+            }
+
+            // Mover pelota
+            ball.x += ball.dx;
+            ball.y += ball.dy;
+
+            // Colisión con bordes superior e inferior
+            if (ball.y - ball.radius < 0 || ball.y + ball.radius > canvas.height) {
+                ball.dy = -ball.dy;
+            }
+
+            // Colisión con raqueta del jugador
+            if (
+                ball.x - ball.radius < player.x + player.width &&
+                ball.y > player.y &&
+                ball.y < player.y + player.height
+            ) {
+                ball.dx = -ball.dx;
+                ball.dx *= 1.05; // Aumenta velocidad ligeramente
+            }
+
+            // Colisión con raqueta del oponente
+            if (
+                ball.x + ball.radius > opponent.x &&
+                ball.y > opponent.y &&
+                ball.y < opponent.y + opponent.height
+            ) {
+                ball.dx = -ball.dx;
+                ball.dx *= 1.05; // Aumenta velocidad ligeramente
+            }
+
+            // Punto para el oponente
+            if (ball.x < 0) {
+                opponent.score++;
+                resetBall();
+            }
+
+            // Punto para el jugador
+            if (ball.x > canvas.width) {
+                player.score++;
+                resetBall();
+            }
+
+            // Verificar ganador
+            if (player.score === 11) {
+                gameOver = true;
+                document.getElementById('gameOver').textContent = '¡TÚ GANAS! 🎉';
+                document.getElementById('gameOver').style.display = 'block';
+            } else if (opponent.score === 11) {
+                gameOver = true;
+                document.getElementById('gameOver').textContent = '¡PIERDES! 😢';
+                document.getElementById('gameOver').style.display = 'block';
+            }
+
+            document.getElementById('score').textContent = `Tu: ${player.score} | IA: ${opponent.score}`;
+        }
+
+        function resetBall() {
+            ball.x = canvas.width / 2;
+            ball.y = canvas.height / 2;
+            ball.dx = (Math.random() > 0.5 ? 1 : -1) * 5;
+            ball.dy = (Math.random() - 0.5) * 8;
+        }
+
+        // Crear imagen del logo FCB
+        const fcbLogo = new Image();
+        fcbLogo.src = 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 240"><defs><style>.barca-gold{fill:%23FFC600}.barca-blue{fill:%23004B9B}.barca-red{fill:%23A71930}.barca-white{fill:%23FFFFFF}.barca-black{fill:%23000000}</style></defs><rect class="barca-gold" width="200" height="240"/><ellipse cx="100" cy="80" rx="70" ry="75" class="barca-white"/><rect x="50" y="30" width="20" height="80" class="barca-red"/><rect x="130" y="30" width="20" height="80" class="barca-red"/><rect x="70" y="35" width="12" height="70" class="barca-gold"/><rect x="118" y="35" width="12" height="70" class="barca-gold"/><g class="barca-blue"><rect x="45" y="130" width="110" height="70"/><rect x="45" y="130" width="15" height="70" class="barca-red"/><rect x="75" y="130" width="15" height="70" class="barca-red"/><rect x="105" y="130" width="15" height="70" class="barca-red"/></g><circle cx="100" cy="160" r="15" class="barca-gold"/><text x="100" y="225" font-size="18" font-weight="bold" text-anchor="middle" class="barca-black">BARÇA</text></svg>';
+
+        // Crear imagen del logo Real Madrid
+        const madridLogo = new Image();
+        madridLogo.src = 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 240"><defs><style>.madrid-gold{fill:%23FFC600}.madrid-blue{fill:%23003DA5}.madrid-white{fill:%23FFFFFF}.madrid-black{fill:%23000000}</style></defs><circle cx="100" cy="100" r="85" class="madrid-gold"/><circle cx="100" cy="100" r="75" class="madrid-white"/><circle cx="100" cy="100" r="70" class="madrid-gold"/><path d="M 70 70 Q 100 50 130 70 Q 130 100 100 120 Q 70 100 70 70" class="madrid-blue"/><text x="100" y="115" font-size="42" font-weight="bold" text-anchor="middle" class="madrid-blue">CF</text><text x="100" y="215" font-size="16" font-weight="bold" text-anchor="middle" class="madrid-black">REAL MADRID</text></svg>';
+
+        function draw() {
+            // Fondo - Campo de fútbol
+            ctx.fillStyle = '#2d7a3e';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Líneas del campo
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 2;
+
+            // Línea central vertical
+            ctx.setLineDash([10, 10]);
+            ctx.beginPath();
+            ctx.moveTo(canvas.width / 2, 0);
+            ctx.lineTo(canvas.width / 2, canvas.height);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            // Círculo central
+            ctx.beginPath();
+            ctx.arc(canvas.width / 2, canvas.height / 2, 40, 0, Math.PI * 2);
+            ctx.stroke();
+
+            // Punto central
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath();
+            ctx.arc(canvas.width / 2, canvas.height / 2, 3, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Área izquierda
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(0, canvas.height / 2 - 80, 150, 160);
+
+            // Portería izquierda
+            ctx.strokeRect(0, canvas.height / 2 - 50, 50, 100);
+
+            // Área derecha
+            ctx.strokeRect(canvas.width - 150, canvas.height / 2 - 80, 150, 160);
+
+            // Portería derecha
+            ctx.strokeRect(canvas.width - 50, canvas.height / 2 - 50, 50, 100);
+
+            // Raqueta del jugador (izquierda) - Rojo y azul
+            ctx.fillStyle = '#FF0000';
+            ctx.fillRect(player.x, player.y, player.width, player.height / 2);
+            
+            ctx.fillStyle = '#0000FF';
+            ctx.fillRect(player.x, player.y + player.height / 2, player.width, player.height / 2);
+
+            // Logo FCB al lado izquierdo
+            if (fcbLogo.complete) {
+                ctx.drawImage(fcbLogo, 20, 20, 50, 60);
+            }
+
+            // Logo Real Madrid al lado derecho
+            if (madridLogo.complete) {
+                ctx.drawImage(madridLogo, canvas.width - 70, 20, 50, 60);
+            }
+
+            // Raqueta del oponente (derecha) - Blanca y amarilla
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(opponent.x, opponent.y, opponent.width, opponent.height / 2);
+            
+            ctx.fillStyle = '#FFFF00';
+            ctx.fillRect(opponent.x, opponent.y + opponent.height / 2, opponent.width, opponent.height / 2);
+
+            // Pelota (balón de fútbol con patrón)
+            ctx.save();
+            
+            // Fondo blanco del balón
+            ctx.fillStyle = '#FFFFFF';
+            ctx.beginPath();
+            ctx.arc(ball.x, ball.y, ball.radius, 0, Math.PI * 2);
+            ctx.fill();
+            
+            // Pentágonos negros (patrón clásico)
+            ctx.fillStyle = '#000000';
+            ctx.strokeStyle = '#000000';
+            ctx.lineWidth = 0.5;
+            
+            // Pentágono central
+            drawPentagon(ctx, ball.x, ball.y, ball.radius * 0.4);
+            
+            // Hexágonos alrededor
+            for (let i = 0; i < 5; i++) {
+                const angle = (i * Math.PI * 2) / 5;
+                const px = ball.x + Math.cos(angle) * ball.radius * 0.6;
+                const py = ball.y + Math.sin(angle) * ball.radius * 0.6;
+                drawHexagon(ctx, px, py, ball.radius * 0.25);
+            }
+            
+            ctx.restore();
+        }
+
+        function drawPentagon(ctx, x, y, radius) {
+            ctx.beginPath();
+            for (let i = 0; i < 5; i++) {
+                const angle = (i * Math.PI * 2) / 5 - Math.PI / 2;
+                const px = x + Math.cos(angle) * radius;
+                const py = y + Math.sin(angle) * radius;
+                if (i === 0) ctx.moveTo(px, py);
+                else ctx.lineTo(px, py);
+            }
+            ctx.closePath();
+            ctx.fill();
+        }
+
+        function drawHexagon(ctx, x, y, radius) {
+            ctx.beginPath();
+            for (let i = 0; i < 6; i++) {
+                const angle = (i * Math.PI * 2) / 6;
+                const px = x + Math.cos(angle) * radius;
+                const py = y + Math.sin(angle) * radius;
+                if (i === 0) ctx.moveTo(px, py);
+                else ctx.lineTo(px, py);
+            }
+            ctx.closePath();
+            ctx.fill();
+        }
+
+        function gameLoop() {
+            update();
+            draw();
+            requestAnimationFrame(gameLoop);
+        }
+
+        gameLoop();
+    </script>
+</body>
+</html>
